@@ -1,106 +1,27 @@
-# 物品栏、窗口和Compound
+# Compound类
 
-在Bukkit中，一个物品栏可以被玩家直接打开，但在原版中并非如此
+Compound类的主要作用是继承包装类和多继承
 
-## 物品栏
+通过这种方法继承包装类你可以得到继承类的包装
 
-物品栏是一个接口，表示大小固定、包含若干有序物品堆的对象，可以理解为ItemStack[]的接口
+假设类a有包装类A，而a是你不能直接访问的，但你想要构造一个a的子类b，这时候你就可以用Compound创建一个A的子类，也就是b的包装类B
 
-通过InventorySimple可以创建一个简单的物品栏
+这个类本质上还是一个包装类，你至少继承一个WrapperObject
 
-```java
-Inventory inventory=InventorySimple.newInstance(10 /* 容量*/);
-```
+Compound类的子类也必须是Compound类
 
-## 窗口
+a的这个子类b会原封不动地继承a的所有构造器（并调用父类构造器），因此你只需要像封装a的构造器那样封装b的构造器
 
-玩家实际上打开的是一个窗口，你也可以管它叫物品栏界面，Mojang叫它菜单，Fabric(yarn)叫它屏幕
+覆写父类的方法必须带上@CompoundOverride注解，如果要调用父方法，则需先用@CompoundSuper封装父方法
 
-窗口是玩家可以访问的界面，玩家通过窗口操作物品栏
+详见代码中注释：
 
-窗口中有若干个槽位(WindowSlot)，槽位一般对应物品栏中的一个索引，你也可以自定义它的行为
-
-### 创建窗口
-
-例如我们可以创建一个箱子界面，也就是WindowChest的实例
-
-```java
-Inventory inventory=InventorySimple.newInstance(9*5);
-Window window=WindowChest.newInstance(UnionWindowType.GENERIC_9x5.typeV1400, syncId, player.getInventory(), inventory, 5);
-```
-
-WindowTypeV1400表示从1.14开始的窗口类型，可以通过UnionWindowType#typeV1400得到
-
-其中UnionWindowType.GENERIC_9x5表示一个9*5的箱子界面
-
-现在你发现你没有syncId来创建窗口，但你先别急
-
-### 打开窗口
-
-即使你创建了一个窗口，你也不能让玩家直接打开它，AbstractEntityPlayer#openWindow的参数是WindowFactory，你需要提供WindowFactory实例来创建这个窗口
-
-窗口的标题由WindowFactory提供
-
-虽然这个设计可能很愚蠢，但Mojang代码就是这样写的（
-
-因此我们提供了一个WindowFactorySimple让你可以很容易创建WindowFactory的实例
-
-注意：在1.14之前，窗口的类型id由WindowFactory提供；从1.14开始，窗口的类型由Window提供
-
-```java
-Inventory inventory=InventorySimple.newInstance(9*5);
-WindowFactory windowFactory=WindowFactorySimple.newInstance(UnionWindowType.GENERIC_9x5.typeV1400, Text.literal("标题"), (syncId, inventoryPlayer)->
-{
-    // 在这里创建窗口
-    return WindowChest.newInstance(UnionWindowType.GENERIC_9x5.typeV1400, syncId, inventoryPlayer, inventory, 5);
-});
-// 让玩家打开WindowFactory
-player.openWindow(windowFactory);
-```
-
-我们将箱子界面进行了简单封装，因此上面的代码可以简化为
-
-```java
-Inventory inventory=InventorySimple.newInstance(9*5);
-WindowFactory windowFactory=WindowFactorySimple.chest(Text.literal("标题"), inventory, 5, window->
-{
-    // 可以对窗口进行设置
-});
-player.openWindow(windowFactory);
-```
-
-### 设置槽位
-
-我们可以设置某个槽位的行为，它是WindowSlot的实例，但它是一个包装类，不能被直接继承
-
-我们先以WindowSlotButton为例，它的canPlace和canTake始终返回false
-
-```java
-Inventory inventory=InventorySimple.newInstance(9*5);
-// 设置0号物品
-inventory.setItemStack(0, new ItemStackBuilder("minecraft:stick").build());
-WindowFactory windowFactory=WindowFactorySimple.chest(Text.literal("标题"), inventory, 5, window->
-{
-    // 设置0号槽位
-    window.setSlot(0, WindowSlotButton.newInstance(inventory, 0));
-});
-player.openWindow(windowFactory);
-```
-
-这样玩家就不能在0号槽位放入或拿出物品
-
-### 继承封装类
-
-你已经迫不及待想要实现自己的WindowSlot了，让我们继承这个封装类
-
-首先你的类也必须是一个interface，然后加上@Compound注解，直接继承你想继承的包装类或其它Compound类
-
-以WindowSlotButton为例
+## 继承包装类
 
 ```java
 // 必须加上这个注解
 @Compound
-public interface WindowSlotButton extends WindowSlot
+public interface WindowSlotButton extends WindowSlot // 直接继承即可
 {
     // 作为一个WrapperObject的子类，应有creator
     @WrapperCreator
@@ -133,105 +54,55 @@ public interface WindowSlotButton extends WindowSlot
         return false;
     }
     
+    /**
+     * 封装父方法，签名也必须一致
+     */
+    @CompoundSuper(parent=WindowSlot.class, method="canTake")
+    boolean superCanTake(AbstractEntityPlayer player);
+    
     @Override
     @CompoundOverride(parent=WindowSlot.class, method="canTake")
     default boolean canTake(AbstractEntityPlayer player)
     {
-        return false;
+        // 这样就可以调用父方法了
+        return superCanTake(player);
     }
 }
 ```
 
-Compound类的子类也必须是Compound类
+## 多继承和属性
 
-## 继承封装类方法时调用父方法
+作为interface，包装类天然支持多继承
 
-若想调用的父方法使用注解封装，显然不能使用super调用，这时候我们需要将父方法封装，使用@CompoundSuper注解
+为了让它像class一样好用，我们为其添加属性
 
-例如需要继承AbstractWindow
+类似于字段，但你只需要写他的getter和setter，并加上注解
 
-TODO
+注解的参数为属性名，相同的名称代表同一个属性
 
 ```java
 @Compound
-public interface MyWindow extends AbstractWindow
+public interface ExampleCompound extends WrapperObject
 {
     @WrapperCreator
-    static MyWindow create(Object wrapped)
+    static ExampleCompound create(Object wrapped)
     {
-        return WrapperObject.create(MyWindow.class, wrapped);
+        return WrapperObject.create(ExampleCompound.class, wrapped);
     }
     
-    MyWindow staticNewInstance0(WindowTypeV1400 typeV1400, int syncId);
+    /**
+     * 封装构造器，用不到的话也可以子类再封装
+     */
+    static ExampleCompound newInstance()
+    {
+        return create(null).staticNewInstance();
+    }
     @WrapConstructor
-    @VersionRange(end=1400)
-    MyWindow staticNewInstance0V_1400();
-    @SpecificImpl("staticNewInstance0")
-    @VersionRange(end=1400)
-    default MyWindow staticNewInstance0V_1400(WindowTypeV1400 type, int syncId)
-    {
-        return this.staticNewInstance0V_1400();
-    }
-    @SpecificImpl("staticNewInstance0")
-    @WrapConstructor
-    @VersionRange(begin=1400)
-    MyWindow staticNewInstance0V1400(WindowTypeV1400 type, int syncId);
+    ExampleCompound staticNewInstance();
     
-    static WindowUIWindow newInstance0(WindowTypeV1400 typeV1400, int syncId)
-    {
-        return create(null).staticNewInstance0(typeV1400, syncId);
-    }
-    static WindowUIWindow newInstance(UIWindow uiWindow, AbstractEntityPlayer player, int syncId)
-    {
-        WindowUIWindow result = newInstance0(uiWindow.windowType.typeV1400, syncId);
-        result.setUIWindow(uiWindow);
-        result.setPlayer(player);
-        uiWindow.initWindow(result, player);
-        return result;
-    }
-    
-    default ItemStack quickMoveSuper(AbstractEntityPlayer player, int index)
-    {
-        return AbstractWindow.super.quickMove(player, index);
-    }
-    
-//    @CompoundSuper(parent=Window.class, method="onContentChanged")
-//    void onContentChangedSuper(Inventory inventory);
-//
-//    @Override
-//    @CompoundOverride(parent=Window.class, method="onContentChanged")
-//    default void onContentChanged(Inventory inventory)
-//    {
-//        this.getUIWindow().onContentChanged(this, inventory);
-//    }
-    
-    @Override
-    @CompoundOverride(parent=Window.class, method="quickMove")
-    default ItemStack quickMove(AbstractEntityPlayer player, int index)
-    {
-        return this.getUIWindow().quickMove(this, player, index);
-    }
-    
-    @Override
-    default Inventory getInventory()
-    {
-        return this.getUIWindow().inventory;
-    }
-    
-    @Override
-    default ItemStack onAction(int index, int data, WindowActionType actionType, AbstractEntityPlayer player)
-    {
-        return this.getUIWindow().onAction(this, index, data, actionType, player);
-    }
-    
-    @CompoundSuper(parent=Window.class, method="onClosed")
-    void onClosedSuper(AbstractEntityPlayer player);
-    @Override
-    @CompoundOverride(parent=Window.class, method="onClosed")
-    default void onClosed(AbstractEntityPlayer player)
-    {
-        this.getUIWindow().onClosed(this, player);
-    }
+    @PropAccessor("p1")
+    int getP1();
+    @PropAccessor("p1")
+    void setP1(int value);
 }
-
 ```
