@@ -26,4 +26,4 @@ MzLibMinecraft包含Minecraft插件的主要代码，依赖于MzLibCore
 
 在此之前确保您有一定的Bukkit开发基础
 
-[从这里开始](1)
+[从这里开始](step1)
