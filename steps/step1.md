@@ -4,6 +4,15 @@
 
 在项目资源中添加plugin.yml，并创建一个Bukkit的入口（JavaPlugin子类）
 
+```yaml
+name: MzLibDemo
+version: 0.1
+authors: [ mz ]
+main: mz.mzlib.demo.DemoPlugin
+depend: [ MzLib ]
+api-version: 1.13
+```
+
 现在开始对接MzLib
 
 ## 模块化
